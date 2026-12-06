@@ -1,0 +1,1140 @@
+<!DOCTYPE html>
+<html lang="es" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GLB Studio - Compresor y Optimizador 3D en el Navegador</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                    colors: {
+                        slate: {
+                            850: '#151e2e',
+                            900: '#0f172a',
+                            950: '#090d16',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Estilos personalizados para scrollbars y sliders */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #0f172a;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #334155;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #475569;
+        }
+        input[type="range"] {
+            accent-color: #6366f1;
+        }
+        .canvas-container {
+            background-image: radial-gradient(#1e293b 1px, transparent 1px);
+            background-size: 20px 20px;
+        }
+    </style>
+
+    <!-- Import Map para cargar dependencias modernas vía CDN esm.sh -->
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "https://esm.sh/three@0.160.0",
+            "three/addons/": "https://esm.sh/three@0.160.0/examples/jsm/",
+            "@gltf-transform/core": "https://esm.sh/@gltf-transform/core@3.10.1",
+            "@gltf-transform/extensions": "https://esm.sh/@gltf-transform/extensions@3.10.1",
+            "@gltf-transform/functions": "https://esm.sh/@gltf-transform/functions@3.10.1",
+            "draco3dgltf": "https://esm.sh/draco3dgltf@1.5.7"
+        }
+    }
+    </script>
+</head>
+<body class="bg-slate-950 text-slate-100 font-sans antialiased min-h-screen flex flex-col selection:bg-indigo-500 selection:text-white">
+
+    <!-- Barra de Navegación Superior -->
+    <header class="border-b border-slate-800/80 bg-slate-900/70 backdrop-blur-md sticky top-0 z-30">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+            <div class="flex items-center gap-3">
+                <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center shadow-lg shadow-indigo-500/20">
+                    <i data-lucide="box" class="w-5 h-5 text-white"></i>
+                </div>
+                <div>
+                    <h1 class="font-bold text-lg tracking-tight text-white leading-none">GLB Studio</h1>
+                    <p class="text-xs text-slate-400 mt-0.5">Optimizador & Compresor WebGL</p>
+                </div>
+            </div>
+            
+            <div class="flex items-center gap-3">
+                <span class="hidden sm:inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                    100% Procesamiento Local
+                </span>
+                <button id="btn-reset-all" class="hidden text-xs font-medium px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition flex items-center gap-1.5 border border-slate-700">
+                    <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                    Limpiar Todo
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Notificación Toast (Reemplaza alert()) -->
+    <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+
+    <!-- Contenido Principal -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+        
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            
+            <!-- Panel Izquierdo: Configuración y Carga (5 columnas en desktop) -->
+            <div class="lg:col-span-5 flex flex-col gap-5">
+                
+                <!-- Zona de Drag & Drop -->
+                <div id="drop-zone" class="group relative border-2 border-dashed border-slate-700 hover:border-indigo-500 bg-slate-900/50 hover:bg-slate-900/90 rounded-2xl p-6 text-center cursor-pointer transition-all duration-200">
+                    <input type="file" id="file-input" accept=".glb" multiple class="hidden">
+                    <div class="w-12 h-12 rounded-2xl bg-slate-800 group-hover:bg-indigo-500/20 group-hover:text-indigo-400 text-slate-400 flex items-center justify-center mx-auto mb-3 transition-colors">
+                        <i data-lucide="upload-cloud" class="w-6 h-6"></i>
+                    </div>
+                    <h3 class="text-sm font-semibold text-white">Arrastra tus archivos <span class="text-indigo-400">.glb</span> aquí</h3>
+                    <p class="text-xs text-slate-400 mt-1">O haz clic para explorar en tu dispositivo (soporta múltiples archivos)</p>
+                </div>
+
+                <!-- Panel de Ajustes de Optimización -->
+                <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl">
+                    <div class="flex items-center justify-between mb-4 pb-3 border-b border-slate-800">
+                        <div class="flex items-center gap-2">
+                            <i data-lucide="sliders" class="w-4 h-4 text-indigo-400"></i>
+                            <h2 class="font-semibold text-sm text-white">Ajustes de Compresión</h2>
+                        </div>
+                        <span class="text-[11px] text-slate-400 bg-slate-800 px-2 py-0.5 rounded-md">glTF-Transform</span>
+                    </div>
+
+                    <div class="space-y-4">
+                        <!-- Opción 1: Compresión Draco -->
+                        <label class="flex items-start justify-between gap-3 cursor-pointer p-2.5 rounded-xl bg-slate-850/60 hover:bg-slate-850 border border-slate-800/80 transition">
+                            <div>
+                                <div class="text-sm font-medium text-slate-200 flex items-center gap-1.5">
+                                    Compresión Draco
+                                    <span class="text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300">Recomendado</span>
+                                </div>
+                                <p class="text-xs text-slate-400 mt-0.5">Comprime drásticamente la geometría (vértices e índices).</p>
+                            </div>
+                            <input type="checkbox" id="opt-draco" checked class="mt-1 w-4 h-4 rounded border-slate-600 text-indigo-600 focus:ring-indigo-500 bg-slate-800">
+                        </label>
+
+                        <!-- Opción 2: Limpieza y Optimización de Mallas -->
+                        <label class="flex items-start justify-between gap-3 cursor-pointer p-2.5 rounded-xl bg-slate-850/60 hover:bg-slate-850 border border-slate-800/80 transition">
+                            <div>
+                                <div class="text-sm font-medium text-slate-200">Optimizar Mallas y Datos</div>
+                                <p class="text-xs text-slate-400 mt-0.5">Ejecuta <code class="text-slate-300">dedup</code>, <code class="text-slate-300">weld</code> y <code class="text-slate-300">prune</code> para eliminar vértices y nodos sin usar.</p>
+                            </div>
+                            <input type="checkbox" id="opt-mesh" checked class="mt-1 w-4 h-4 rounded border-slate-600 text-indigo-600 focus:ring-indigo-500 bg-slate-800">
+                        </label>
+
+                        <!-- Opción 3: Optimización de Texturas -->
+                        <div class="p-3 rounded-xl bg-slate-850/60 border border-slate-800/80 space-y-3">
+                            <label class="flex items-start justify-between gap-3 cursor-pointer">
+                                <div>
+                                    <div class="text-sm font-medium text-slate-200">Comprimir Texturas (Canvas)</div>
+                                    <p class="text-xs text-slate-400 mt-0.5">Redimensiona y recomprime texturas embebidas.</p>
+                                </div>
+                                <input type="checkbox" id="opt-textures" checked class="mt-1 w-4 h-4 rounded border-slate-600 text-indigo-600 focus:ring-indigo-500 bg-slate-800">
+                            </label>
+
+                            <div id="texture-controls" class="space-y-3 pt-2 border-t border-slate-800/80">
+                                <!-- Resolución Máxima -->
+                                <div class="grid grid-cols-2 gap-2.5">
+                                    <div>
+                                        <label for="tex-max-res" class="block text-xs font-medium text-slate-400 mb-1">Resolución Máxima</label>
+                                        <select id="tex-max-res" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500">
+                                            <option value="0">Original (Sin escalar)</option>
+                                            <option value="2048">2048 px</option>
+                                            <option value="1024" selected>1024 px</option>
+                                            <option value="512">512 px</option>
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label for="tex-format" class="block text-xs font-medium text-slate-400 mb-1">Formato de Salida</label>
+                                        <select id="tex-format" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500">
+                                            <option value="image/webp" selected>WebP (Más ligero)</option>
+                                            <option value="image/jpeg">JPEG (Compatibilidad)</option>
+                                        </select>
+                                    </div>
+                                </div>
+
+                                <!-- Slider de Calidad -->
+                                <div>
+                                    <div class="flex justify-between items-center mb-1">
+                                        <label for="tex-quality" class="text-xs font-medium text-slate-400">Calidad de Textura</label>
+                                        <span id="tex-quality-val" class="text-xs font-semibold text-indigo-400">80%</span>
+                                    </div>
+                                    <input type="range" id="tex-quality" min="10" max="100" step="5" value="80" class="w-full h-1.5 bg-slate-700 rounded-lg cursor-pointer">
+                                    <div class="flex justify-between text-[10px] text-slate-500 mt-1">
+                                        <span>10% (Menor peso)</span>
+                                        <span>100% (Máx. detalle)</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Botón de Acción Principal -->
+                        <button id="btn-process-all" disabled class="w-full py-3 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed text-white font-semibold text-sm shadow-lg shadow-indigo-600/20 transition flex items-center justify-center gap-2">
+                            <i data-lucide="zap" class="w-4 h-4"></i>
+                            <span id="btn-process-text">Comprimir Modelos</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Lista de Archivos Cargados -->
+                <div id="file-list-section" class="hidden bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-xl">
+                    <div class="flex items-center justify-between mb-3">
+                        <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Cola de Archivos (<span id="file-count">0</span>)</h3>
+                        <button id="btn-download-all" class="hidden text-xs font-medium text-indigo-400 hover:text-indigo-300 flex items-center gap-1">
+                            <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                            Descargar Todos
+                        </button>
+                    </div>
+                    <div id="file-list" class="space-y-2.5 max-h-80 overflow-y-auto pr-1">
+                        <!-- Los elementos de archivo se insertarán dinámicamente aquí -->
+                    </div>
+                </div>
+
+            </div>
+
+            <!-- Panel Derecho: Visor 3D y Métricas (7 columnas en desktop) -->
+            <div class="lg:col-span-7 flex flex-col gap-5">
+                
+                <!-- Visor 3D Interactivo -->
+                <div class="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-xl flex flex-col">
+                    <!-- Barra superior del visor -->
+                    <div class="px-4 py-3 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-slate-900/90">
+                        <div class="flex items-center gap-2">
+                            <i data-lucide="eye" class="w-4 h-4 text-indigo-400"></i>
+                            <span id="viewer-title" class="text-sm font-medium text-slate-200 truncate max-w-[200px] sm:max-w-xs">Vista Previa 3D</span>
+                        </div>
+                        
+                        <!-- Controles del visor -->
+                        <div class="flex items-center gap-2">
+                            <!-- Selector Original vs Comprimido -->
+                            <div id="preview-mode-toggle" class="hidden bg-slate-850 p-0.5 rounded-lg border border-slate-700 flex text-xs">
+                                <button data-mode="compressed" class="mode-btn px-2.5 py-1 rounded-md font-medium bg-indigo-600 text-white transition">Optimizado</button>
+                                <button data-mode="original" class="mode-btn px-2.5 py-1 rounded-md font-medium text-slate-400 hover:text-white transition">Original</button>
+                            </div>
+
+                            <button id="btn-toggle-wireframe" title="Alternar Malla (Wireframe)" class="p-1.5 rounded-lg bg-slate-850 hover:bg-slate-800 text-slate-400 hover:text-white border border-slate-700 transition">
+                                <i data-lucide="grid" class="w-4 h-4"></i>
+                            </button>
+                            <button id="btn-reset-camera" title="Centrar Cámara" class="p-1.5 rounded-lg bg-slate-850 hover:bg-slate-800 text-slate-400 hover:text-white border border-slate-700 transition">
+                                <i data-lucide="maximize-2" class="w-4 h-4"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Contenedor del Canvas Three.js -->
+                    <div id="viewer-wrapper" class="relative w-full h-[360px] sm:h-[440px] canvas-container bg-slate-950">
+                        <canvas id="three-canvas" class="w-full h-full block outline-none"></canvas>
+                        
+                        <!-- Estado vacío del visor -->
+                        <div id="viewer-empty" class="absolute inset-0 flex flex-col items-center justify-center text-center p-6 pointer-events-none">
+                            <div class="w-14 h-14 rounded-2xl bg-slate-900/90 border border-slate-800 flex items-center justify-center text-slate-500 mb-3">
+                                <i data-lucide="cuboid" class="w-7 h-7"></i>
+                            </div>
+                            <p class="text-sm font-medium text-slate-300">Ningún modelo seleccionado</p>
+                            <p class="text-xs text-slate-500 mt-1 max-w-xs">Carga un archivo .glb para inspeccionar su geometría, texturas y comparar el ahorro de peso.</p>
+                        </div>
+
+                        <!-- Indicador de carga en visor -->
+                        <div id="viewer-loader" class="hidden absolute inset-0 bg-slate-950/80 backdrop-blur-sm flex flex-col items-center justify-center z-10">
+                            <div class="w-9 h-9 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin mb-2"></div>
+                            <p id="viewer-loader-text" class="text-xs font-medium text-slate-300">Cargando modelo 3D...</p>
+                        </div>
+
+                        <!-- Controles de ayuda inferiores -->
+                        <div class="absolute bottom-3 left-3 pointer-events-none hidden sm:flex items-center gap-3 text-[11px] text-slate-400 bg-slate-900/80 backdrop-blur-md px-3 py-1.5 rounded-lg border border-slate-800/80">
+                            <span>🖱️ Izq: Rotar</span>
+                            <span>🖱️ Der: Mover</span>
+                            <span>⚙️ Rueda: Zoom</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Panel de Métricas y Comparativa Detallada -->
+                <div id="metrics-panel" class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+                        <div class="flex items-center gap-2">
+                            <i data-lucide="bar-chart-2" class="w-4 h-4 text-indigo-400"></i>
+                            <h2 class="font-semibold text-sm text-white">Métricas de Optimización</h2>
+                        </div>
+                        <button id="btn-download-selected" disabled class="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed text-white text-xs font-semibold transition flex items-center gap-1.5 shadow-md shadow-emerald-600/10">
+                            <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                            Descargar .GLB Optimizado
+                        </button>
+                    </div>
+
+                    <!-- Tarjetas de Peso y Ahorro -->
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-4">
+                        <div class="bg-slate-850/80 border border-slate-800 rounded-xl p-3.5">
+                            <span class="text-xs text-slate-400 block">Tamaño Original</span>
+                            <span id="metric-orig-size" class="text-lg font-bold text-slate-200 mt-0.5 block">—</span>
+                        </div>
+                        <div class="bg-slate-850/80 border border-slate-800 rounded-xl p-3.5">
+                            <span class="text-xs text-slate-400 block">Tamaño Optimizado</span>
+                            <span id="metric-comp-size" class="text-lg font-bold text-indigo-400 mt-0.5 block">—</span>
+                        </div>
+                        <div class="bg-slate-850/80 border border-slate-800 rounded-xl p-3.5">
+                            <span class="text-xs text-slate-400 block">Reducción / Ahorro</span>
+                            <div class="flex items-baseline gap-2 mt-0.5">
+                                <span id="metric-savings" class="text-lg font-bold text-emerald-400">—</span>
+                                <span id="metric-saved-bytes" class="text-xs text-slate-400"></span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Estadísticas de Escena (Mallas, Vértices, Texturas) -->
+                    <div class="grid grid-cols-3 gap-3 pt-3 border-t border-slate-800/80 text-center">
+                        <div class="p-2 rounded-lg bg-slate-950/50">
+                            <span class="text-[11px] uppercase tracking-wider text-slate-500 block">Mallas</span>
+                            <span id="metric-meshes" class="text-sm font-semibold text-slate-200 mt-0.5 block">—</span>
+                        </div>
+                        <div class="p-2 rounded-lg bg-slate-950/50">
+                            <span class="text-[11px] uppercase tracking-wider text-slate-500 block">Vértices</span>
+                            <span id="metric-vertices" class="text-sm font-semibold text-slate-200 mt-0.5 block">—</span>
+                        </div>
+                        <div class="p-2 rounded-lg bg-slate-950/50">
+                            <span class="text-[11px] uppercase tracking-wider text-slate-500 block">Texturas</span>
+                            <span id="metric-textures" class="text-sm font-semibold text-slate-200 mt-0.5 block">—</span>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+    </main>
+
+    <!-- Footer -->
+    <footer class="border-t border-slate-800/60 py-4 text-center text-xs text-slate-500">
+        Desarrollado con <span class="text-slate-400">@gltf-transform</span>, <span class="text-slate-400">Draco3D</span> y <span class="text-slate-400">Three.js</span>. Tus modelos nunca salen de tu navegador.
+    </footer>
+
+    <!-- Lógica Principal de la Aplicación (ES Module) -->
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+        import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+        import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+
+        import { WebIO } from '@gltf-transform/core';
+        import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
+        import { dedup, weld, prune, draco } from '@gltf-transform/functions';
+        import draco3d from 'draco3dgltf';
+
+        // Inicializar iconos Lucide
+        lucide.createIcons();
+
+        // ==========================================
+        // ESTADO GLOBAL DE LA APLICACIÓN
+        // ==========================================
+        const state = {
+            files: [], // Array de objetos: { id, name, originalBuffer, originalSize, compressedBuffer, compressedSize, status, progress, statusText, statsOriginal, statsCompressed }
+            selectedFileId: null,
+            previewMode: 'compressed', // 'compressed' | 'original'
+            wireframe: false,
+            isProcessing: false
+        };
+
+        // Referencias al DOM
+        const dom = {
+            dropZone: document.getElementById('drop-zone'),
+            fileInput: document.getElementById('file-input'),
+            optDraco: document.getElementById('opt-draco'),
+            optMesh: document.getElementById('opt-mesh'),
+            optTextures: document.getElementById('opt-textures'),
+            textureControls: document.getElementById('texture-controls'),
+            texMaxRes: document.getElementById('tex-max-res'),
+            texFormat: document.getElementById('tex-format'),
+            texQuality: document.getElementById('tex-quality'),
+            texQualityVal: document.getElementById('tex-quality-val'),
+            btnProcessAll: document.getElementById('btn-process-all'),
+            btnProcessText: document.getElementById('btn-process-text'),
+            btnResetAll: document.getElementById('btn-reset-all'),
+            btnDownloadAll: document.getElementById('btn-download-all'),
+            btnDownloadSelected: document.getElementById('btn-download-selected'),
+            fileListSection: document.getElementById('file-list-section'),
+            fileList: document.getElementById('file-list'),
+            fileCount: document.getElementById('file-count'),
+            viewerTitle: document.getElementById('viewer-title'),
+            previewModeToggle: document.getElementById('preview-mode-toggle'),
+            btnToggleWireframe: document.getElementById('btn-toggle-wireframe'),
+            btnResetCamera: document.getElementById('btn-reset-camera'),
+            viewerEmpty: document.getElementById('viewer-empty'),
+            viewerLoader: document.getElementById('viewer-loader'),
+            viewerLoaderText: document.getElementById('viewer-loader-text'),
+            metricOrigSize: document.getElementById('metric-orig-size'),
+            metricCompSize: document.getElementById('metric-comp-size'),
+            metricSavings: document.getElementById('metric-savings'),
+            metricSavedBytes: document.getElementById('metric-saved-bytes'),
+            metricMeshes: document.getElementById('metric-meshes'),
+            metricVertices: document.getElementById('metric-vertices'),
+            metricTextures: document.getElementById('metric-textures'),
+            toastContainer: document.getElementById('toast-container')
+        };
+
+        // ==========================================
+        // UTILIDADES Y NOTIFICACIONES
+        // ==========================================
+        function showToast(message, type = 'info') {
+            const colors = {
+                info: 'bg-slate-800 border-slate-700 text-slate-100',
+                success: 'bg-emerald-950/90 border-emerald-700/70 text-emerald-200',
+                error: 'bg-rose-950/90 border-rose-700/70 text-rose-200'
+            };
+            const icons = {
+                info: 'info',
+                success: 'check-circle-2',
+                error: 'alert-circle'
+            };
+
+            const toast = document.createElement('div');
+            toast.className = `pointer-events-auto flex items-center gap-2.5 px-4 py-3 rounded-xl border shadow-xl text-xs font-medium transition-all duration-300 transform translate-y-2 opacity-0 ${colors[type]}`;
+            toast.innerHTML = `<i data-lucide="${icons[type]}" class="w-4 h-4 shrink-0"></i><span>${message}</span>`;
+            
+            dom.toastContainer.appendChild(toast);
+            lucide.createIcons({ root: toast });
+
+            requestAnimationFrame(() => {
+                toast.classList.remove('translate-y-2', 'opacity-0');
+            });
+
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-2');
+                setTimeout(() => toast.remove(), 300);
+            }, 3500);
+        }
+
+        function formatBytes(bytes) {
+            if (bytes === 0 || bytes == null) return '0 B';
+            const k = 1024;
+            const sizes = ['B', 'KB', 'MB', 'GB'];
+            const i = Math.floor(Math.log(bytes) / Math.log(k));
+            return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+        }
+
+        function formatNumber(num) {
+            return new Intl.NumberFormat('es-ES').format(num);
+        }
+
+        // ==========================================
+        // CONFIGURACIÓN DE GLTF-TRANSFORM Y DRACO
+        // ==========================================
+        let ioInstance = null;
+
+        async function getWebIO() {
+            if (ioInstance) return ioInstance;
+            
+            // Inicializar módulos WASM de Draco para lectura y escritura
+            const decoderModule = await draco3d.createDecoderModule({
+                locateFile: (file) => `https://esm.sh/draco3dgltf@1.5.7/${file}`
+            });
+            const encoderModule = await draco3d.createEncoderModule({
+                locateFile: (file) => `https://esm.sh/draco3dgltf@1.5.7/${file}`
+            });
+
+            ioInstance = new WebIO()
+                .registerExtensions(ALL_EXTENSIONS)
+                .registerDependencies({
+                    'draco3d.decoder': decoderModule,
+                    'draco3d.encoder': encoderModule,
+                });
+
+            return ioInstance;
+        }
+
+        /**
+         * Extrae estadísticas de un Document de glTF-Transform
+         */
+        function extractDocumentStats(doc) {
+            const root = doc.getRoot();
+            const meshes = root.listMeshes();
+            const textures = root.listTextures();
+            let vertices = 0;
+
+            for (const mesh of meshes) {
+                for (const prim of mesh.listPrimitives()) {
+                    const pos = prim.getAttribute('POSITION');
+                    if (pos) vertices += pos.getCount();
+                }
+            }
+
+            return {
+                meshes: meshes.length,
+                vertices: vertices,
+                textures: textures.length
+            };
+        }
+
+        /**
+         * Comprime y redimensiona texturas usando HTML5 Canvas en el navegador
+         */
+        async function compressTexturesInDocument(doc, options, onProgress) {
+            const textures = doc.getRoot().listTextures();
+            if (textures.length === 0) return;
+
+            const maxRes = parseInt(options.maxRes, 10);
+            const mimeType = options.format;
+            const quality = options.quality / 100;
+
+            for (let i = 0; i < textures.length; i++) {
+                const texture = textures[i];
+                const imageBytes = texture.getImage();
+                if (!imageBytes) continue;
+
+                onProgress(`Optimizando textura ${i + 1} de ${textures.length}...`);
+
+                try {
+                    const origMime = texture.getMimeType() || 'image/png';
+                    const blob = new Blob([imageBytes], { type: origMime });
+                    const bitmap = await createImageBitmap(blob);
+
+                    let targetWidth = bitmap.width;
+                    let targetHeight = bitmap.height;
+
+                    // Calcular redimensionado manteniendo proporción
+                    if (maxRes > 0 && (targetWidth > maxRes || targetHeight > maxRes)) {
+                        if (targetWidth >= targetHeight) {
+                            targetHeight = Math.round((targetHeight * maxRes) / targetWidth);
+                            targetWidth = maxRes;
+                        } else {
+                            targetWidth = Math.round((targetWidth * maxRes) / targetHeight);
+                            targetHeight = maxRes;
+                        }
+                    }
+
+                    const canvas = document.createElement('canvas');
+                    canvas.width = targetWidth;
+                    canvas.height = targetHeight;
+                    const ctx = canvas.getContext('2d');
+
+                    // Si el formato destino es JPEG y la imagen original tiene transparencia, rellenar fondo blanco/negro
+                    if (mimeType === 'image/jpeg') {
+                        ctx.fillStyle = '#000000';
+                        ctx.fillRect(0, 0, targetWidth, targetHeight);
+                    }
+
+                    ctx.drawImage(bitmap, 0, 0, targetWidth, targetHeight);
+                    bitmap.close();
+
+                    const outBlob = await new Promise((resolve) => {
+                        canvas.toBlob(resolve, mimeType, quality);
+                    });
+
+                    if (outBlob) {
+                        const newBuffer = new Uint8Array(await outBlob.arrayBuffer());
+                        // Aplicar solo si el nuevo buffer es menor o si se solicitó escalado explícito
+                        if (newBuffer.byteLength < imageBytes.byteLength || maxRes > 0) {
+                            texture.setImage(newBuffer);
+                            texture.setMimeType(mimeType);
+                        }
+                    }
+                } catch (err) {
+                    console.warn(`No se pudo comprimir la textura ${i + 1}:`, err);
+                }
+            }
+        }
+
+        /**
+         * Procesa un archivo .glb individual
+         */
+        async function processSingleFile(fileItem) {
+            const updateStatus = (progress, text) => {
+                fileItem.progress = progress;
+                fileItem.statusText = text;
+                renderFileList();
+            };
+
+            try {
+                fileItem.status = 'processing';
+                updateStatus(10, 'Inicializando motores WASM...');
+
+                const io = await getWebIO();
+                updateStatus(25, 'Leyendo estructura GLB...');
+
+                const uint8Input = new Uint8Array(fileItem.originalBuffer);
+                const doc = await io.readBinary(uint8Input);
+
+                // Guardar métricas originales si aún no existen
+                if (!fileItem.statsOriginal) {
+                    fileItem.statsOriginal = extractDocumentStats(doc);
+                }
+
+                // 1. Limpieza y optimización de mallas
+                if (dom.optMesh.checked) {
+                    updateStatus(40, 'Limpiando vértices y datos sin usar...');
+                    await doc.transform(
+                        dedup(),
+                        weld({ tolerance: 0.0001 }),
+                        prune()
+                    );
+                }
+
+                // 2. Optimización de texturas mediante Canvas
+                if (dom.optTextures.checked) {
+                    updateStatus(55, 'Procesando texturas...');
+                    await compressTexturesInDocument(doc, {
+                        maxRes: dom.texMaxRes.value,
+                        format: dom.texFormat.value,
+                        quality: parseInt(dom.texQuality.value, 10)
+                    }, (msg) => updateStatus(65, msg));
+                }
+
+                // 3. Compresión Draco de geometría
+                if (dom.optDraco.checked) {
+                    updateStatus(80, 'Aplicando compresión Draco...');
+                    await doc.transform(
+                        draco({
+                            method: 'edgebreaker',
+                            encodeSpeed: 5,
+                            decodeSpeed: 5
+                        })
+                    );
+                }
+
+                updateStatus(92, 'Empaquetando archivo GLB...');
+                const compressedUint8 = await io.writeBinary(doc);
+
+                fileItem.compressedBuffer = compressedUint8.buffer;
+                fileItem.compressedSize = compressedUint8.byteLength;
+                fileItem.statsCompressed = extractDocumentStats(doc);
+                fileItem.status = 'done';
+                fileItem.progress = 100;
+                fileItem.statusText = 'Completado';
+
+            } catch (error) {
+                console.error('Error procesando GLB:', error);
+                fileItem.status = 'error';
+                fileItem.statusText = 'Error al comprimir';
+                showToast(`Error en ${fileItem.name}: ${error.message}`, 'error');
+            }
+
+            renderFileList();
+            if (state.selectedFileId === fileItem.id) {
+                updateMetricsPanel(fileItem);
+                loadSelectedFileIntoViewer();
+            }
+        }
+
+        // ==========================================
+        // MOTOR 3D (THREE.JS + ORBITCONTROLS)
+        // ==========================================
+        const threeCtx = {
+            scene: null,
+            camera: null,
+            renderer: null,
+            controls: null,
+            currentModel: null,
+            loader: null
+        };
+
+        function initThreeViewer() {
+            const canvas = document.getElementById('three-canvas');
+            const wrapper = document.getElementById('viewer-wrapper');
+
+            threeCtx.scene = new THREE.Scene();
+
+            // Cámara
+            threeCtx.camera = new THREE.PerspectiveCamera(45, wrapper.clientWidth / wrapper.clientHeight, 0.01, 1000);
+            threeCtx.camera.position.set(2.5, 2, 3.5);
+
+            // Renderizador
+            threeCtx.renderer = new THREE.WebGLRenderer({
+                canvas: canvas,
+                antialias: true,
+                alpha: true
+            });
+            threeCtx.renderer.setSize(wrapper.clientWidth, wrapper.clientHeight);
+            threeCtx.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            threeCtx.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            threeCtx.renderer.toneMappingExposure = 1.1;
+
+            // Controles de Órbita
+            threeCtx.controls = new OrbitControls(threeCtx.camera, canvas);
+            threeCtx.controls.enableDamping = true;
+            threeCtx.controls.dampingFactor = 0.06;
+
+            // Iluminación de Estudio
+            const hemiLight = new THREE.HemisphereLight(0xffffff, 0x1e293b, 1.4);
+            hemiLight.position.set(0, 20, 0);
+            threeCtx.scene.add(hemiLight);
+
+            const dirLight1 = new THREE.DirectionalLight(0xffffff, 1.8);
+            dirLight1.position.set(5, 10, 7);
+            threeCtx.scene.add(dirLight1);
+
+            const dirLight2 = new THREE.DirectionalLight(0x818cf8, 0.8);
+            dirLight2.position.set(-5, -2, -5);
+            threeCtx.scene.add(dirLight2);
+
+            // Cuadrícula de referencia sutil
+            const gridHelper = new THREE.GridHelper(10, 20, 0x334155, 0x1e293b);
+            threeCtx.scene.add(gridHelper);
+
+            // Configurar GLTFLoader con soporte Draco
+            const dracoLoader = new DRACOLoader();
+            dracoLoader.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.6/');
+            threeCtx.loader = new GLTFLoader();
+            threeCtx.loader.setDRACOLoader(dracoLoader);
+
+            // Manejo de Redimensionado Responsivo
+            const resizeObserver = new ResizeObserver(() => {
+                if (!wrapper) return;
+                const width = wrapper.clientWidth;
+                const height = wrapper.clientHeight;
+                threeCtx.camera.aspect = width / height;
+                threeCtx.camera.updateProjectionMatrix();
+                threeCtx.renderer.setSize(width, height);
+            });
+            resizeObserver.observe(wrapper);
+
+            // Loop de animación
+            function animate() {
+                requestAnimationFrame(animate);
+                threeCtx.controls.update();
+                threeCtx.renderer.render(threeCtx.scene, threeCtx.camera);
+            }
+            animate();
+        }
+
+        function fitCameraToModel(model) {
+            const box = new THREE.Box3().setFromObject(model);
+            if (box.isEmpty()) return;
+
+            const center = box.getCenter(new THREE.Vector3());
+            const size = box.getSize(new THREE.Vector3());
+            const maxDim = Math.max(size.x, size.y, size.z);
+            const fov = threeCtx.camera.fov * (Math.PI / 180);
+            let cameraZ = Math.abs(maxDim / 2 / Math.tan(fov / 2));
+            cameraZ *= 1.6; // Margen cómodo
+
+            threeCtx.controls.target.copy(center);
+            threeCtx.camera.position.set(center.x + cameraZ * 0.7, center.y + cameraZ * 0.5, center.z + cameraZ);
+            threeCtx.camera.near = maxDim / 100;
+            threeCtx.camera.far = maxDim * 100;
+            threeCtx.camera.updateProjectionMatrix();
+            threeCtx.controls.update();
+        }
+
+        function applyWireframeState(model, enabled) {
+            if (!model) return;
+            model.traverse((child) => {
+                if (child.isMesh && child.material) {
+                    const materials = Array.isArray(child.material) ? child.material : [child.material];
+                    materials.forEach(mat => {
+                        mat.wireframe = enabled;
+                    });
+                }
+            });
+        }
+
+        function loadSelectedFileIntoViewer(resetCam = true) {
+            const fileItem = state.files.find(f => f.id === state.selectedFileId);
+            if (!fileItem) {
+                if (threeCtx.currentModel) {
+                    threeCtx.scene.remove(threeCtx.currentModel);
+                    threeCtx.currentModel = null;
+                }
+                dom.viewerEmpty.classList.remove('hidden');
+                dom.previewModeToggle.classList.add('hidden');
+                dom.viewerTitle.textContent = 'Vista Previa 3D';
+                return;
+            }
+
+            dom.viewerEmpty.classList.add('hidden');
+            dom.viewerLoader.classList.remove('hidden');
+            dom.viewerTitle.textContent = fileItem.name;
+
+            // Determinar qué buffer mostrar
+            const hasCompressed = Boolean(fileItem.compressedBuffer);
+            if (hasCompressed) {
+                dom.previewModeToggle.classList.remove('hidden');
+            } else {
+                dom.previewModeToggle.classList.add('hidden');
+                state.previewMode = 'original';
+            }
+
+            updateModeButtonsUI();
+
+            const bufferToLoad = (state.previewMode === 'compressed' && hasCompressed)
+                ? fileItem.compressedBuffer
+                : fileItem.originalBuffer;
+
+            threeCtx.loader.parse(bufferToLoad, '', (gltf) => {
+                if (threeCtx.currentModel) {
+                    threeCtx.scene.remove(threeCtx.currentModel);
+                }
+
+                threeCtx.currentModel = gltf.scene;
+                applyWireframeState(threeCtx.currentModel, state.wireframe);
+                threeCtx.scene.add(threeCtx.currentModel);
+
+                if (resetCam) {
+                    fitCameraToModel(threeCtx.currentModel);
+                }
+
+                dom.viewerLoader.classList.add('hidden');
+            }, (err) => {
+                console.error('Error cargando vista previa 3D:', err);
+                dom.viewerLoader.classList.add('hidden');
+                showToast('No se pudo renderizar la vista previa 3D', 'error');
+            });
+        }
+
+        // ==========================================
+        // ACTUALIZACIÓN DE INTERFAZ Y EVENTOS
+        // ==========================================
+        function updateModeButtonsUI() {
+            document.querySelectorAll('.mode-btn').forEach(btn => {
+                const isSelected = btn.dataset.mode === state.previewMode;
+                if (isSelected) {
+                    btn.classList.add('bg-indigo-600', 'text-white');
+                    btn.classList.remove('text-slate-400');
+                } else {
+                    btn.classList.remove('bg-indigo-600', 'text-white');
+                    btn.classList.add('text-slate-400');
+                }
+            });
+        }
+
+        function updateMetricsPanel(fileItem) {
+            if (!fileItem) {
+                dom.metricOrigSize.textContent = '—';
+                dom.metricCompSize.textContent = '—';
+                dom.metricSavings.textContent = '—';
+                dom.metricSavedBytes.textContent = '';
+                dom.metricMeshes.textContent = '—';
+                dom.metricVertices.textContent = '—';
+                dom.metricTextures.textContent = '—';
+                dom.btnDownloadSelected.disabled = true;
+                return;
+            }
+
+            dom.metricOrigSize.textContent = formatBytes(fileItem.originalSize);
+
+            if (fileItem.compressedSize != null) {
+                dom.metricCompSize.textContent = formatBytes(fileItem.compressedSize);
+                const diff = fileItem.originalSize - fileItem.compressedSize;
+                const percent = ((diff / fileItem.originalSize) * 100).toFixed(1);
+                
+                if (diff > 0) {
+                    dom.metricSavings.textContent = `-${percent}%`;
+                    dom.metricSavings.className = 'text-lg font-bold text-emerald-400';
+                    dom.metricSavedBytes.textContent = `(${formatBytes(diff)})`;
+                } else {
+                    dom.metricSavings.textContent = `+${Math.abs(percent)}%`;
+                    dom.metricSavings.className = 'text-lg font-bold text-amber-400';
+                    dom.metricSavedBytes.textContent = '(Sin reducción)';
+                }
+                dom.btnDownloadSelected.disabled = false;
+            } else {
+                dom.metricCompSize.textContent = 'Pendiente';
+                dom.metricSavings.textContent = '—';
+                dom.metricSavedBytes.textContent = '';
+                dom.btnDownloadSelected.disabled = true;
+            }
+
+            const stats = fileItem.statsCompressed || fileItem.statsOriginal;
+            if (stats) {
+                dom.metricMeshes.textContent = formatNumber(stats.meshes);
+                dom.metricVertices.textContent = formatNumber(stats.vertices);
+                dom.metricTextures.textContent = formatNumber(stats.textures);
+            }
+        }
+
+        function renderFileList() {
+            dom.fileCount.textContent = state.files.length;
+
+            if (state.files.length === 0) {
+                dom.fileListSection.classList.add('hidden');
+                dom.btnResetAll.classList.add('hidden');
+                dom.btnProcessAll.disabled = true;
+                return;
+            }
+
+            dom.fileListSection.classList.remove('hidden');
+            dom.btnResetAll.classList.remove('hidden');
+            dom.btnProcessAll.disabled = state.isProcessing;
+
+            const completedCount = state.files.filter(f => f.status === 'done').length;
+            if (completedCount > 1) {
+                dom.btnDownloadAll.classList.remove('hidden');
+            } else {
+                dom.btnDownloadAll.classList.add('hidden');
+            }
+
+            dom.fileList.innerHTML = '';
+
+            state.files.forEach(item => {
+                const isSelected = item.id === state.selectedFileId;
+                const el = document.createElement('div');
+                el.className = `p-3 rounded-xl border transition cursor-pointer ${
+                    isSelected 
+                        ? 'bg-indigo-950/30 border-indigo-500/60' 
+                        : 'bg-slate-850/70 border-slate-800 hover:border-slate-700'
+                }`;
+
+                let badgeHtml = '';
+                if (item.status === 'done') {
+                    const pct = (((item.originalSize - item.compressedSize) / item.originalSize) * 100).toFixed(0);
+                    badgeHtml = `<span class="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-400">-${pct}%</span>`;
+                } else if (item.status === 'processing') {
+                    badgeHtml = `<span class="text-[11px] font-medium text-indigo-400">${item.progress}%</span>`;
+                } else if (item.status === 'error') {
+                    badgeHtml = `<span class="text-[11px] font-medium text-rose-400">Error</span>`;
+                } else {
+                    badgeHtml = `<span class="text-[11px] text-slate-400">Listo</span>`;
+                }
+
+                el.innerHTML = `
+                    <div class="flex items-center justify-between gap-2">
+                        <div class="flex items-center gap-2.5 min-w-0">
+                            <div class="w-8 h-8 rounded-lg bg-slate-800 flex items-center justify-center shrink-0 text-indigo-400">
+                                <i data-lucide="file-box" class="w-4 h-4"></i>
+                            </div>
+                            <div class="min-w-0">
+                                <p class="text-xs font-medium text-slate-200 truncate">${item.name}</p>
+                                <p class="text-[11px] text-slate-400">
+                                    ${formatBytes(item.originalSize)}
+                                    ${item.compressedSize ? ` → <span class="text-emerald-400 font-medium">${formatBytes(item.compressedSize)}</span>` : ''}
+                                </p>
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-1.5 shrink-0">
+                            ${badgeHtml}
+                            ${item.status === 'done' ? `
+                                <button data-download-id="${item.id}" title="Descargar comprimido" class="p-1.5 rounded-lg bg-slate-800 hover:bg-emerald-600 text-slate-300 hover:text-white transition">
+                                    <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                                </button>
+                            ` : ''}
+                        </div>
+                    </div>
+                    ${item.status === 'processing' ? `
+                        <div class="mt-2">
+                            <div class="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
+                                <div class="bg-indigo-500 h-full transition-all duration-200" style="width: ${item.progress}%"></div>
+                            </div>
+                            <p class="text-[10px] text-indigo-300 mt-1">${item.statusText}</p>
+                        </div>
+                    ` : ''}
+                `;
+
+                // Seleccionar archivo al hacer clic
+                el.addEventListener('click', (e) => {
+                    if (e.target.closest('[data-download-id]')) return;
+                    state.selectedFileId = item.id;
+                    state.previewMode = item.compressedBuffer ? 'compressed' : 'original';
+                    renderFileList();
+                    updateMetricsPanel(item);
+                    loadSelectedFileIntoViewer(true);
+                });
+
+                // Botón de descarga individual en la tarjeta
+                const dlBtn = el.querySelector('[data-download-id]');
+                if (dlBtn) {
+                    dlBtn.addEventListener('click', (e) => {
+                        e.stopPropagation();
+                        downloadCompressedFile(item);
+                    });
+                }
+
+                dom.fileList.appendChild(el);
+            });
+
+            lucide.createIcons({ root: dom.fileList });
+        }
+
+        function downloadCompressedFile(fileItem) {
+            if (!fileItem || !fileItem.compressedBuffer) return;
+            const blob = new Blob([fileItem.compressedBuffer], { type: 'model/gltf-binary' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            const baseName = fileItem.name.replace(/\.glb$/i, '');
+            a.href = url;
+            a.download = `${baseName}_comprimido.glb`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+
+        async function handleIncomingFiles(fileList) {
+            const validFiles = Array.from(fileList).filter(f => f.name.toLowerCase().endsWith('.glb'));
+            
+            if (validFiles.length === 0) {
+                showToast('Por favor selecciona archivos válidos en formato .glb', 'error');
+                return;
+            }
+
+            for (const file of validFiles) {
+                const buffer = await file.arrayBuffer();
+                const id = crypto.randomUUID ? crypto.randomUUID() : Date.now() + Math.random().toString(36);
+                
+                const newItem = {
+                    id,
+                    name: file.name,
+                    originalBuffer: buffer,
+                    originalSize: file.size,
+                    compressedBuffer: null,
+                    compressedSize: null,
+                    status: 'idle',
+                    progress: 0,
+                    statusText: 'Pendiente',
+                    statsOriginal: null,
+                    statsCompressed: null
+                };
+
+                state.files.push(newItem);
+
+                // Seleccionar automáticamente el primer archivo cargado si no hay ninguno activo
+                if (!state.selectedFileId) {
+                    state.selectedFileId = id;
+                    updateMetricsPanel(newItem);
+                    loadSelectedFileIntoViewer(true);
+                }
+            }
+
+            renderFileList();
+            showToast(`${validFiles.length} archivo(s) .glb cargado(s)`, 'info');
+        }
+
+        // ==========================================
+        // LISTENERS DE INTERFAZ
+        // ==========================================
+        
+        // Drag & Drop
+        dom.dropZone.addEventListener('click', () => dom.fileInput.click());
+        
+        dom.dropZone.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            dom.dropZone.classList.add('border-indigo-500', 'bg-slate-900');
+        });
+
+        dom.dropZone.addEventListener('dragleave', () => {
+            dom.dropZone.classList.remove('border-indigo-500', 'bg-slate-900');
+        });
+
+        dom.dropZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dom.dropZone.classList.remove('border-indigo-500', 'bg-slate-900');
+            if (e.dataTransfer.files.length > 0) {
+                handleIncomingFiles(e.dataTransfer.files);
+            }
+        });
+
+        dom.fileInput.addEventListener('change', (e) => {
+            if (e.target.files.length > 0) {
+                handleIncomingFiles(e.target.files);
+                dom.fileInput.value = '';
+            }
+        });
+
+        // Controles de Textura
+        dom.optTextures.addEventListener('change', (e) => {
+            if (e.target.checked) {
+                dom.textureControls.classList.remove('opacity-40', 'pointer-events-none');
+            } else {
+                dom.textureControls.classList.add('opacity-40', 'pointer-events-none');
+            }
+        });
+
+        dom.texQuality.addEventListener('input', (e) => {
+            dom.texQualityVal.textContent = `${e.target.value}%`;
+        });
+
+        // Botón Procesar Todos
+        dom.btnProcessAll.addEventListener('click', async () => {
+            if (state.isProcessing || state.files.length === 0) return;
+
+            state.isProcessing = true;
+            dom.btnProcessAll.disabled = true;
+            dom.btnProcessText.textContent = 'Comprimiendo...';
+
+            for (const item of state.files) {
+                await processSingleFile(item);
+            }
+
+            state.isProcessing = false;
+            dom.btnProcessAll.disabled = false;
+            dom.btnProcessText.textContent = 'Volver a Comprimir';
+            showToast('¡Optimización completada con éxito!', 'success');
+        });
+
+        // Botones de Descarga
+        dom.btnDownloadSelected.addEventListener('click', () => {
+            const item = state.files.find(f => f.id === state.selectedFileId);
+            if (item) downloadCompressedFile(item);
+        });
+
+        dom.btnDownloadAll.addEventListener('click', () => {
+            const doneFiles = state.files.filter(f => f.status === 'done');
+            doneFiles.forEach((item, idx) => {
+                setTimeout(() => downloadCompressedFile(item), idx * 250);
+            });
+        });
+
+        // Limpiar Todo
+        dom.btnResetAll.addEventListener('click', () => {
+            state.files = [];
+            state.selectedFileId = null;
+            renderFileList();
+            updateMetricsPanel(null);
+            loadSelectedFileIntoViewer();
+            dom.btnProcessText.textContent = 'Comprimir Modelos';
+        });
+
+        // Controles del Visor 3D
+        document.querySelectorAll('.mode-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                state.previewMode = btn.dataset.mode;
+                loadSelectedFileIntoViewer(false); // Mantener ángulo de cámara al comparar
+            });
+        });
+
+        dom.btnToggleWireframe.addEventListener('click', () => {
+            state.wireframe = !state.wireframe;
+            dom.btnToggleWireframe.classList.toggle('bg-indigo-600', state.wireframe);
+            dom.btnToggleWireframe.classList.toggle('text-white', state.wireframe);
+            applyWireframeState(threeCtx.currentModel, state.wireframe);
+        });
+
+        dom.btnResetCamera.addEventListener('click', () => {
+            if (threeCtx.currentModel) {
+                fitCameraToModel(threeCtx.currentModel);
+            }
+        });
+
+        // Inicializar visor 3D al cargar la ventana
+        window.addEventListener('load', () => {
+            initThreeViewer();
+        });
+    </script>
+</body>
+</html>
